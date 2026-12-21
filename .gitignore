@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Datasets and trained models are too large for git
+data/*.csv
+model/*.joblib
+model/*.json
+model/*.txt
+model/*.csv
+!model/README.txt

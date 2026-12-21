@@ -1,0 +1,38 @@
+              precision    recall  f1-score   support
+
+      Benign     0.9975    0.9986    0.9980     60000
+         Bot     0.8673    0.7870    0.8252       216
+  BruteForce     0.9971    0.9883    0.9927      1373
+        DDoS     0.9999    0.9993    0.9996     19203
+         DoS     0.9983    0.9978    0.9981     29062
+    PortScan     0.9696    0.9795    0.9745       293
+   WebAttack     0.9710    0.9377    0.9540       321
+
+    accuracy                         0.9977    110468
+   macro avg     0.9715    0.9555    0.9632    110468
+weighted avg     0.9977    0.9977    0.9977    110468
+
+
+Confusion matrix (rows = true, columns = predicted)
+classes: Benign, Bot, BruteForce, DDoS, DoS, PortScan, WebAttack
+[[59914    26     3     0    42     6     9]
+ [   46   170     0     0     0     0     0]
+ [   15     0  1357     0     1     0     0]
+ [   13     0     0 19189     1     0     0]
+ [   59     0     1     2 28998     2     0]
+ [    2     0     0     0     4   287     0]
+ [   18     0     0     0     1     1   301]]
+
+Validation results
+{
+  "RandomForest": {
+    "val_macro_f1": 0.9715,
+    "train_seconds": 78.0,
+    "ms_per_flow": 0.0049
+  },
+  "XGBoost": {
+    "val_macro_f1": 0.9706,
+    "train_seconds": 58.1,
+    "ms_per_flow": 0.0148
+  }
+}

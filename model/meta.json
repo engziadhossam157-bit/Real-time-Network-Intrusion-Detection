@@ -1,0 +1,58 @@
+{
+  "model": "RandomForest",
+  "classes": [
+    "Benign",
+    "Bot",
+    "BruteForce",
+    "DDoS",
+    "DoS",
+    "PortScan",
+    "WebAttack"
+  ],
+  "features": [
+    "Flow Duration",
+    "Total Fwd Packets",
+    "Total Backward Packets",
+    "Total Length of Fwd Packets",
+    "Total Length of Bwd Packets",
+    "Fwd Packet Length Max",
+    "Fwd Packet Length Min",
+    "Fwd Packet Length Mean",
+    "Fwd Packet Length Std",
+    "Bwd Packet Length Max",
+    "Bwd Packet Length Min",
+    "Bwd Packet Length Mean",
+    "Bwd Packet Length Std",
+    "Flow Bytes/s",
+    "Flow Packets/s",
+    "Flow IAT Mean",
+    "Flow IAT Std",
+    "Flow IAT Max",
+    "Flow IAT Min",
+    "Fwd IAT Total",
+    "Fwd IAT Mean",
+    "Bwd IAT Total",
+    "Bwd IAT Mean",
+    "Min Packet Length",
+    "Max Packet Length",
+    "Packet Length Mean",
+    "Average Packet Size",
+    "Init_Win_bytes_forward",
+    "Init_Win_bytes_backward"
+  ],
+  "validation": {
+    "RandomForest": {
+      "val_macro_f1": 0.9715,
+      "train_seconds": 78.0,
+      "ms_per_flow": 0.0049
+    },
+    "XGBoost": {
+      "val_macro_f1": 0.9706,
+      "train_seconds": 58.1,
+      "ms_per_flow": 0.0148
+    }
+  },
+  "test_macro_f1": 0.9632,
+  "test_accuracy": 0.9977,
+  "trained_at": "2026-12-21 21:16"
+}

@@ -11,6 +11,10 @@ import time
 # Column names exactly as they appear in the CICIDS2017 CSV files.
 # Destination Port is left out on purpose: a model that learns "port 80 means
 # DoS" does not work on a different network.
+# The six "Flag Count" columns are left out too. In CICIDS2017 they are wrong
+# (a port scan probe, which is SYN then RST, is stored as SYN 0, RST 0, PSH 1),
+# a known bug in the tool that made the dataset. A model trained on them cannot
+# work with correctly counted flags.
 FEATURES = [
     "Flow Duration",
     "Total Fwd Packets",
@@ -35,12 +39,6 @@ FEATURES = [
     "Fwd IAT Mean",
     "Bwd IAT Total",
     "Bwd IAT Mean",
-    "FIN Flag Count",
-    "SYN Flag Count",
-    "RST Flag Count",
-    "PSH Flag Count",
-    "ACK Flag Count",
-    "URG Flag Count",
     "Min Packet Length",
     "Max Packet Length",
     "Packet Length Mean",
@@ -70,18 +68,28 @@ def parse_packet(pkt):
         "win": -1,
         "payload": 0,
     }
+    ip_hdr = int(ip.ihl or 5) * 4
+    ip_total = int(ip.len) if ip.len else len(ip)
     if TCP in pkt:
         tcp = pkt[TCP]
         info["sport"], info["dport"] = int(tcp.sport), int(tcp.dport)
         info["flags"] = int(tcp.flags)
         info["win"] = int(tcp.window)
-        info["payload"] = len(bytes(tcp.payload))
+        l4_hdr = int(tcp.dataofs or 5) * 4
     elif UDP in pkt:
         udp = pkt[UDP]
         info["sport"], info["dport"] = int(udp.sport), int(udp.dport)
-        info["payload"] = len(bytes(udp.payload))
+        l4_hdr = 8
     else:
-        info["payload"] = len(bytes(ip.payload))
+        l4_hdr = 0
+    payload = max(0, ip_total - ip_hdr - l4_hdr)
+    # CICIDS2017 counted Ethernet padding as data: a frame shorter than 60 bytes
+    # is padded up to 60. We add the same padding, whether or not this capture
+    # point saw it, so the numbers match the training data.
+    frame = 14 + ip_total
+    if frame < 60:
+        payload += 60 - frame
+    info["payload"] = payload
     return info
 
 
@@ -173,12 +181,6 @@ class Flow:
             "Fwd IAT Mean": _mean(fwd_iat),
             "Bwd IAT Total": sum(bwd_iat),
             "Bwd IAT Mean": _mean(bwd_iat),
-            "FIN Flag Count": self.flag_counts[FIN],
-            "SYN Flag Count": self.flag_counts[SYN],
-            "RST Flag Count": self.flag_counts[RST],
-            "PSH Flag Count": self.flag_counts[PSH],
-            "ACK Flag Count": self.flag_counts[ACK],
-            "URG Flag Count": self.flag_counts[URG],
             "Min Packet Length": min(lengths, default=0),
             "Max Packet Length": max(lengths, default=0),
             "Packet Length Mean": _mean(lengths),

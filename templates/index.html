@@ -46,6 +46,7 @@
   th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
   td{padding:7px 8px;border-bottom:1px solid #F0EEE8;font-variant-numeric:tabular-nums}
   .tag{display:inline-block;padding:1px 8px;border-radius:6px;background:#FBEDE4;color:#8A3B0E;font-weight:600;font-size:12px}
+  .tag.rule{background:#E6ECF5;color:#1F4F86}
   .ok{color:var(--ok);font-weight:600}.bad{color:var(--accent);font-weight:600}
   .tablewrap{max-height:420px;overflow:auto}
   @media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}#iface{min-width:200px}}
@@ -210,7 +211,7 @@ function render(s) {
   const demo = s.mode === "demo" || (s.alerts[0] && s.alerts[0].true);
   $("trueHead").style.display = demo ? "" : "none";
   $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a => `<tr>
-    <td>${esc(a.time)}</td><td><span class="tag">${esc(a.type)}</span></td><td>${a.confidence}%</td>
+    <td>${esc(a.time)}</td><td><span class="tag${a.confidence == null ? " rule" : ""}">${esc(a.type)}</span></td><td>${a.confidence == null ? "rule" : a.confidence + "%"}</td>
     <td>${esc(a.src)}</td><td>${esc(a.dst)}${a.dport !== "-" ? ":" + esc(a.dport) : ""}</td><td>${esc(a.proto)}</td>
     <td>${esc(a.packets)}</td><td>${ms(a.latency_ms)}</td>
     ${demo ? `<td class="${a.true === a.type ? "ok" : "bad"}">${esc(a.true)}</td>` : ""}</tr>`).join("")

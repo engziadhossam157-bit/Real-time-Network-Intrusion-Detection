@@ -9,7 +9,46 @@ import time
 import joblib
 import pandas as pd
 
-from .features import FEATURES, FlowTable, parse_packet
+from .features import ACK, FEATURES, SYN, FlowTable, parse_packet
+
+
+class FloodRule:
+    """A simple fixed rule next to the model, the way Snort works.
+
+    CICIDS2017 has no SYN flood, and its DoS attacks were recorded on another
+    network, so the model alone misses many floods. This rule counts new TCP
+    connections (SYN without ACK) from one machine to another in each second.
+    Above the limit it raises a "Flood" alert. If the SYNs go to many different
+    ports it is a scan, not a flood, so the rule leaves it to the model.
+    """
+
+    def __init__(self, limit=150, scan_ports=30):
+        self.limit = limit
+        self.scan_ports = scan_ports
+        self.second = int(time.time())
+        self.counts = collections.Counter()
+        self.ports = collections.defaultdict(collections.Counter)
+
+    def see(self, p):
+        if p["proto"] == 6 and p["flags"] & SYN and not p["flags"] & ACK:
+            key = (p["src"], p["dst"])
+            self.counts[key] += 1
+            self.ports[key][p["dport"]] += 1
+
+    def check(self, now):
+        """When a second has passed, return the floods seen in it."""
+        if int(now) == self.second:
+            return []
+        found = []
+        for (src, dst), n in self.counts.items():
+            ports = self.ports[(src, dst)]
+            if n > self.limit and len(ports) < self.scan_ports:
+                found.append({"src": src, "dst": dst, "count": n,
+                              "dport": ports.most_common(1)[0][0], "end": self.second + 1})
+        self.second = int(now)
+        self.counts.clear()
+        self.ports.clear()
+        return found
 
 
 class Engine:
@@ -71,6 +110,7 @@ class Engine:
             self.latencies = collections.deque(maxlen=500)
             self.demo_correct = 0
             self.demo_total = 0
+            self.rule_alerts = 0
 
     def _tick(self, now):
         sec = int(now)
@@ -115,6 +155,27 @@ class Engine:
                     alert["true"] = true_labels[i]
                 self.alerts.appendleft(alert)
 
+    def _record_rule(self, floods):
+        if not floods:
+            return
+        now = time.time()
+        with self.lock:
+            self._tick(now)
+            for f in floods:
+                self.attacks += 1
+                self.rule_alerts += 1
+                self.current_sec["attack"] += 1
+                self.by_type["Flood (rule)"] += 1
+                latency_ms = max(0.0, (now - f["end"]) * 1000)
+                self.alerts.appendleft({
+                    "time": time.strftime("%H:%M:%S", time.localtime(now)),
+                    "type": "Flood (rule)",
+                    "confidence": None,
+                    "src": f["src"], "dst": f["dst"], "dport": f["dport"], "proto": "TCP",
+                    "packets": f"{f['count']} SYN/s",
+                    "latency_ms": round(latency_ms, 1),
+                })
+
     def state(self):
         with self.lock:
             self._tick(time.time())
@@ -128,6 +189,7 @@ class Engine:
                 "packets": self.packets,
                 "flows": self.flows_done,
                 "attacks": self.attacks,
+                "rule_alerts": self.rule_alerts,
                 "by_type": dict(self.by_type.most_common()),
                 "latency_avg_ms": round(sum(lat) / len(lat), 1) if lat else None,
                 "latency_max_ms": round(max(lat), 1) if lat else None,
@@ -214,6 +276,7 @@ class Engine:
         from scapy.all import AsyncSniffer
 
         table = FlowTable()
+        rule = FloodRule()
         table_lock = threading.Lock()
 
         def on_packet(pkt):
@@ -223,7 +286,10 @@ class Engine:
             with self.lock:
                 self.packets += 1
             with table_lock:
+                floods = rule.check(p["ts"])
+                rule.see(p)
                 done = table.add(p)
+            self._record_rule(floods)
             self._submit(done)
 
         sniffer = AsyncSniffer(iface=iface or None, prn=on_packet, store=False, filter="ip")
@@ -234,6 +300,8 @@ class Engine:
                     raise RuntimeError("Capture stopped. On Windows, install Npcap and run as Administrator.")
                 with table_lock:
                     done = table.expire()
+                    floods = rule.check(time.time())
+                self._record_rule(floods)
                 self._submit(done)
         finally:
             if sniffer.running:
@@ -246,10 +314,12 @@ class Engine:
         from scapy.all import PcapReader  # scapy.all also loads the Ethernet decoder
 
         table = FlowTable()
+        rule = FloodRule()
         start_wall, start_pkt, last_check = time.time(), None, time.time()
 
         def check():
             nonlocal last_check
+            self._record_rule(rule.check(time.time()))
             if time.time() - last_check >= 1.0:
                 last_check = time.time()
                 self._submit(table.expire(now=last_check))
@@ -270,6 +340,7 @@ class Engine:
                 p["ts"] = target  # packet time on today's clock
                 with self.lock:
                     self.packets += 1
+                rule.see(p)
                 self._submit(table.add(p))
                 check()
         # After the last packet, quiet flows still end after the idle timeout.

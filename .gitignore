@@ -3,10 +3,5 @@ __pycache__/
 venv/
 .venv/
 
-# Datasets and trained models are too large for git
+# The CICIDS2017 CSV files are too large for git (download them from UNB)
 data/*.csv
-model/*.joblib
-model/*.json
-model/*.txt
-model/*.csv
-!model/README.txt

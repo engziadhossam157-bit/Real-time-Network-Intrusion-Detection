@@ -1,0 +1,15 @@
+# The online demo on Render (https://render.com), free plan.
+# Live capture is off there (NIDS_PUBLIC=1): a server only sees its own traffic.
+services:
+  - type: web
+    name: nids-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-server.txt
+    # One worker, because the detection engine lives in the app's memory.
+    startCommand: gunicorn --workers 1 --threads 8 --bind 0.0.0.0:$PORT app:app
+    envVars:
+      - key: NIDS_PUBLIC
+        value: "1"
+      - key: PYTHON_VERSION
+        value: 3.11.9

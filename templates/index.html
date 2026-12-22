@@ -399,6 +399,9 @@
   <header>
     <h1>Network Intrusion Detection</h1>
     <span id="status" class="pill">Stopped</span>
+    <span id="publicTag" class="pill" style="display:none"
+      title="Runs on a server: Demo mode and the sample capture only. Live capture needs the app on your own computer.">Online
+      demo</span>
     <span id="model" class="model"></span>
   </header>
   <main>
@@ -420,6 +423,9 @@
       </label>
       <label id="pcapBox" style="display:none">Path to .pcap file
         <input id="pcap" type="text" placeholder="C:\captures\attack.pcap">
+      </label>
+      <label id="sampleBox" style="display:none">Sample capture
+        <select id="sample"></select>
       </label>
       <label id="speedBox" style="display:none">Flows per second
         <input id="speed" type="number" value="200" min="10" max="5000">
@@ -496,7 +502,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="wifiPanel">
       <h2>Wi-Fi networks around you <span id="wifiMeta" class="meta"></span></h2>
       <p class="hint">What the Wi-Fi card hears, refreshed every 10 seconds. The app cannot read these networks' traffic:
         they are encrypted, and the card has no monitor mode. It checks their security and looks for fake copies.</p>
@@ -528,10 +534,12 @@
     const ms = v => v == null ? "-" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : Math.round(v) + " ms";
     const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+    let PUBLIC = false;
     function showFields() {
       const m = $("mode").value;
       $("ifaceBox").style.display = m === "live" ? "" : "none";
-      $("pcapBox").style.display = m === "pcap" ? "" : "none";
+      $("pcapBox").style.display = m === "pcap" && !PUBLIC ? "" : "none";
+      $("sampleBox").style.display = m === "pcap" && PUBLIC ? "" : "none";
       $("speedBox").style.display = m === "demo" ? "" : "none";
     }
     $("mode").onchange = showFields;
@@ -564,7 +572,7 @@
     });
 
     $("startBtn").onclick = async () => {
-      const body = { mode: $("mode").value, iface: $("iface").value, pcap: $("pcap").value, speed: $("speed").value };
+      const body = { mode: $("mode").value, iface: $("iface").value, pcap: PUBLIC ? $("sample").value : $("pcap").value, speed: $("speed").value };
       const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
       if (!j.ok) showError(j.error);
@@ -662,8 +670,27 @@
       try { renderWifi(await (await fetch("/api/wifi")).json()); } catch (e) { }
     }
 
-    showFields(); loadInterfaces(); poll(); setInterval(poll, 1000);
-    pollWifi(); setInterval(pollWifi, 10000);
+    async function setup() {
+      try {
+        const c = await (await fetch("/api/config")).json();
+        PUBLIC = c.public;
+        if (PUBLIC) {
+          // Online demo: a server only sees its own traffic, so no live capture or Wi-Fi list.
+          $("mode").querySelector('option[value="live"]').remove();
+          $("mode").value = "demo";
+          $("wifiPanel").remove();
+          $("publicTag").style.display = "";
+          for (const f of c.samples) {
+            const o = document.createElement("option");
+            o.value = f; o.textContent = f;
+            $("sample").appendChild(o);
+          }
+        }
+      } catch (e) { }
+      showFields(); poll(); setInterval(poll, 1000);
+      if (!PUBLIC) { loadInterfaces(); pollWifi(); setInterval(pollWifi, 10000); }
+    }
+    setup();
   </script>
 </body>
 

@@ -22,6 +22,9 @@ nids-app/
   nids/engine.py        capture, classification, the flood rule and statistics
   nids/network.py       finds the networks the laptop is connected to
   nids/wifi.py          lists the Wi-Fi networks around and checks their security
+  share.bat             shares the dashboard on the internet with a password
+  render.yaml           settings for the always-on online demo on Render
+  requirements-server.txt  the packages the online demo needs
   templates/index.html  the dashboard
   model/                the trained model, meta.json, report.txt, demo_flows.csv
   samples/lab_attacks.pcap  a real capture: normal web traffic, an nmap scan and an hping3 SYN flood
@@ -58,6 +61,26 @@ What the laptop can see depends on the network, not on the app:
 
 - On Wi-Fi and on normal switched networks, the laptop only sees traffic to and from itself, plus broadcasts. So it detects attacks aimed at this laptop, from any device on the network.
 - To watch traffic between other devices, connect the laptop to a switch "mirror" (SPAN) port, or run the app on the machine that routes the traffic.
+
+## Put it online
+
+There are two ways, and you can use both.
+
+### 1. A link to your laptop (everything works)
+
+Run `share.bat`. The first time, it downloads `cloudflared` (Cloudflare Tunnel, free, no account needed) from Cloudflare's GitHub page and checks its signature. It asks you to choose a password, starts the app, and prints a link like `https://something.trycloudflare.com`. Anyone with the link and the password can open the dashboard from anywhere. Live capture and the Wi-Fi list work, because the app still runs on your laptop.
+
+- The link works only while the `share.bat` window is open, and it changes every time you run it.
+- The browser asks for a username and a password: type anything as the username, and your password.
+- Everyone who opens the link sees the same dashboard and can press Start and Stop.
+
+### 2. An online demo that is always on (Demo and the sample capture)
+
+The repository has a `render.yaml` for [Render](https://render.com)'s free plan. Sign in to Render with GitHub, choose New > Blueprint, pick this repository and press Apply. After a few minutes you get a link like `https://nids-demo.onrender.com`.
+
+The online demo starts in Demo mode and can replay the sample capture in `samples`. Live capture and the Wi-Fi list are turned off there (`NIDS_PUBLIC=1`): a server only sees its own traffic, and it has no Wi-Fi. On the free plan the site sleeps after 15 minutes without visitors, so the first visit after that takes about a minute to load.
+
+To add a password to the online demo too, add an environment variable `NIDS_PASSWORD` in the Render dashboard.
 
 ## Wi-Fi networks around you
 

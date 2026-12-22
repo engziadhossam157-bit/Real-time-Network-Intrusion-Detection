@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo No install needed: the web folder is ready to serve",
+  "buildCommand": "echo No build needed: run python build_web.py locally to update the web folder",
+  "outputDirectory": "web",
+  "headers": [
+    {
+      "source": "/model/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
+    }
+  ]
+}

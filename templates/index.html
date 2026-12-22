@@ -427,6 +427,9 @@
       <label id="sampleBox" style="display:none">Sample capture
         <select id="sample"></select>
       </label>
+      <label id="uploadBox" style="display:none">Your capture (.pcap or .pcapng, stays on your computer)
+        <input id="upload" type="file" accept=".pcap,.pcapng,.cap">
+      </label>
       <label id="speedBox" style="display:none">Flows per second
         <input id="speed" type="number" value="200" min="10" max="5000">
       </label>
@@ -535,11 +538,13 @@
     const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
     let PUBLIC = false;
+    let startError = null;
     function showFields() {
       const m = $("mode").value;
       $("ifaceBox").style.display = m === "live" ? "" : "none";
       $("pcapBox").style.display = m === "pcap" && !PUBLIC ? "" : "none";
       $("sampleBox").style.display = m === "pcap" && PUBLIC ? "" : "none";
+      $("uploadBox").style.display = m === "pcap" && PUBLIC && $("sample").value === "__upload__" ? "" : "none";
       $("speedBox").style.display = m === "demo" ? "" : "none";
     }
     $("mode").onchange = showFields;
@@ -572,9 +577,16 @@
     });
 
     $("startBtn").onclick = async () => {
+      if (PUBLIC && $("mode").value === "pcap" && $("sample").value === "__upload__") {
+        const file = $("upload").files[0];
+        if (!file) { startError = "Choose a capture file first."; showError(startError); return; }
+        // Browser version only: the file is read here and never sent anywhere.
+        window.NIDS_UPLOAD = { name: file.name, data: await file.arrayBuffer() };
+      }
       const body = { mode: $("mode").value, iface: $("iface").value, pcap: PUBLIC ? $("sample").value : $("pcap").value, speed: $("speed").value };
       const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
+      startError = j.ok ? null : j.error;
       if (!j.ok) showError(j.error);
       poll();
     };
@@ -617,7 +629,7 @@
       $("startBtn").disabled = s.running; $("stopBtn").disabled = !s.running;
       const m = s.model || {};
       $("model").textContent = m.model ? `Model: ${m.model} · test macro-F1 ${m.test_macro_f1} · accuracy ${(m.test_accuracy * 100).toFixed(2)}%` : "";
-      showError(s.error);
+      showError(s.error || startError);  // keep a failed Start visible until the next Start
       $("notice").style.display = s.notice ? "block" : "none";
       $("notice").textContent = s.notice || "";
       const nets = s.watching || [];
@@ -684,6 +696,15 @@
             const o = document.createElement("option");
             o.value = f; o.textContent = f;
             $("sample").appendChild(o);
+          }
+          if (c.web) {
+            // Browser version: the model runs in this page, so a visitor's own file can be checked too.
+            const o = document.createElement("option");
+            o.value = "__upload__"; o.textContent = "Your own capture file...";
+            $("sample").appendChild(o);
+            $("sample").onchange = showFields;
+            $("publicTag").textContent = "Runs in your browser";
+            $("publicTag").title = "The trained model runs in this page. Live capture needs the app on your own computer.";
           }
         }
       } catch (e) { }

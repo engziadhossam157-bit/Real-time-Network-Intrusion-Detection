@@ -25,6 +25,9 @@ nids-app/
   share.bat             shares the dashboard on the internet with a password
   render.yaml           settings for the always-on online demo on Render
   requirements-server.txt  the packages the online demo needs
+  build_web.py          makes the browser version in web/ (for Vercel)
+  web/                  the browser version: nids.js, browser-api.js, the model and samples
+  vercel.json           tells Vercel to serve the web folder
   templates/index.html  the dashboard
   model/                the trained model, meta.json, report.txt, demo_flows.csv
   samples/lab_attacks.pcap  a real capture: normal web traffic, an nmap scan and an hping3 SYN flood
@@ -64,7 +67,13 @@ What the laptop can see depends on the network, not on the app:
 
 ## Put it online
 
-There are two ways, and you can use both.
+There are three ways, and you can use more than one.
+
+| Way | Live capture and Wi-Fi list | Always on | Where the model runs |
+|---|---|---|---|
+| 1. `share.bat` | Yes | Only while the laptop runs it | On your laptop |
+| 2. Render | No | Yes (sleeps when nobody visits) | On Render's server |
+| 3. Vercel | No | Yes, and fast | In the visitor's browser |
 
 ### 1. A link to your laptop (everything works)
 
@@ -81,6 +90,16 @@ The repository has a `render.yaml` for [Render](https://render.com)'s free plan.
 The online demo starts in Demo mode and can replay the sample capture in `samples`. Live capture and the Wi-Fi list are turned off there (`NIDS_PUBLIC=1`): a server only sees its own traffic, and it has no Wi-Fi. On the free plan the site sleeps after 15 minutes without visitors, so the first visit after that takes about a minute to load.
 
 To add a password to the online demo too, add an environment variable `NIDS_PASSWORD` in the Render dashboard.
+
+### 3. The browser version on Vercel (the model runs in the visitor's browser)
+
+Vercel cannot keep a Python program running between requests, and this app needs that. So the `web` folder holds a version that needs no server at all: `web/nids.js` is a JavaScript copy of `nids/features.py` and the engine, and it runs the same trained Random Forest in the browser. Visitors can run the Demo, replay the sample capture, or open their own `.pcap` or `.pcapng` file, which is analysed in the page and never uploaded anywhere.
+
+To publish it: sign in to [Vercel](https://vercel.com) with GitHub, choose Add New > Project, import this repository and press Deploy. `vercel.json` already tells Vercel to serve the `web` folder, with nothing to install or build. Every push to GitHub updates the site.
+
+It gives the same answers as the Python app. We checked it against Python on the 2,430 demo flows and on the sample capture (as .pcap and as .pcapng): the same 1,881 flows, the same 29 features for each, the same label for every flow, and the same flood alerts. The model file is about 3 MB.
+
+`build_web.py` makes the `web` folder from the trained model, the demo flows, the samples and `templates/index.html`. Run `python build_web.py` again after training a new model or changing the dashboard, and commit the `web` folder. To try it on your computer: `python -m http.server 8090 --directory web`, then open http://127.0.0.1:8090.
 
 ## Wi-Fi networks around you
 

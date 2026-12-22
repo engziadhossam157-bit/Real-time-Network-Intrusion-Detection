@@ -1,227 +1,670 @@
 <!doctype html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Network Intrusion Detection</title>
-<style>
-  :root{
-    --bg:#F4F3EF; --panel:#FFFEFB; --line:#E1DFD8; --ink:#14213D; --muted:#5B6476;
-    --accent:#D9661F; --blue:#2F6FB3; --ok:#2E7D5B; --soft:#E9EEF6;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",Inter,Arial,sans-serif}
-  header{background:var(--ink);color:#F4F3EF;padding:16px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-  header h1{font-size:20px;margin:0;font-weight:600}
-  header .model{color:#BFD0E6;font-size:13px;margin-left:auto}
-  .pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#2C3B5C;color:#BFD0E6}
-  .pill.on{background:var(--ok);color:#fff}
-  main{max-width:1280px;margin:0 auto;padding:20px 24px 40px;display:grid;gap:16px}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-  .controls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
-  label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600}
-  select,input[type=text],input[type=number]{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:160px}
-  #iface{min-width:320px}
-  button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 18px;cursor:pointer}
-  #startBtn{background:var(--blue);color:#fff}
-  #stopBtn{background:#E7E5DE;color:var(--ink)}
-  button:disabled{opacity:.5;cursor:default}
-  .thr{min-width:200px}
-  .error{background:#FBEDE4;border:1px solid #F0C3A5;color:#8A3B0E;border-radius:10px;padding:10px 14px;display:none}
-  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
-  .kpi .v{font-size:30px;font-weight:700;line-height:1.1;margin-top:4px}
-  .kpi .k{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
-  .kpi.attack .v{color:var(--accent)}
-  .row{display:grid;grid-template-columns:2fr 1fr;gap:16px}
-  h2{font-size:14px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-  canvas{width:100%;height:220px;display:block}
-  .legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:6px}
-  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-  .types .t{display:grid;grid-template-columns:100px 1fr 50px;align-items:center;gap:8px;margin:7px 0;font-size:14px}
-  .types .bar{height:14px;background:var(--soft);border-radius:4px;overflow:hidden}
-  .types .bar span{display:block;height:100%;background:var(--accent)}
-  .types .n{text-align:right;font-weight:600}
-  .empty{color:var(--muted);font-size:14px;padding:8px 0}
-  table{width:100%;border-collapse:collapse;font-size:14px}
-  th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
-  td{padding:7px 8px;border-bottom:1px solid #F0EEE8;font-variant-numeric:tabular-nums}
-  .tag{display:inline-block;padding:1px 8px;border-radius:6px;background:#FBEDE4;color:#8A3B0E;font-weight:600;font-size:12px}
-  .tag.rule{background:#E6ECF5;color:#1F4F86}
-  .ok{color:var(--ok);font-weight:600}.bad{color:var(--accent);font-weight:600}
-  .tablewrap{max-height:420px;overflow:auto}
-  @media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}#iface{min-width:200px}}
-</style>
-</head>
-<body>
-<header>
-  <h1>Network Intrusion Detection</h1>
-  <span id="status" class="pill">Stopped</span>
-  <span id="model" class="model"></span>
-</header>
-<main>
-  <div id="error" class="error"></div>
-
-  <section class="panel controls">
-    <label>Mode
-      <select id="mode">
-        <option value="live">Live capture</option>
-        <option value="pcap">Replay a .pcap file</option>
-        <option value="demo">Demo (CICIDS2017 test flows)</option>
-      </select>
-    </label>
-    <label id="ifaceBox">Network interface
-      <select id="iface"><option value="">Default</option></select>
-    </label>
-    <label id="pcapBox" style="display:none">Path to .pcap file
-      <input id="pcap" type="text" placeholder="C:\captures\attack.pcap">
-    </label>
-    <label id="speedBox" style="display:none">Flows per second
-      <input id="speed" type="number" value="200" min="10" max="5000">
-    </label>
-    <label class="thr">Alert threshold: <span id="thrVal">60%</span>
-      <input id="thr" type="range" min="30" max="99" value="60">
-    </label>
-    <button id="startBtn">Start</button>
-    <button id="stopBtn" disabled>Stop</button>
-  </section>
-
-  <section class="kpis">
-    <div class="panel kpi"><div class="k">Packets captured</div><div class="v" id="kPackets">0</div></div>
-    <div class="panel kpi"><div class="k">Flows analysed</div><div class="v" id="kFlows">0</div></div>
-    <div class="panel kpi attack"><div class="k">Attacks detected</div><div class="v" id="kAttacks">0</div></div>
-    <div class="panel kpi"><div class="k">Avg detection time</div><div class="v" id="kLatency">-</div></div>
-    <div class="panel kpi"><div class="k" id="kExtraLabel">Running for</div><div class="v" id="kExtra">0 s</div></div>
-  </section>
-
-  <section class="row">
-    <div class="panel">
-      <h2>Flows per second (last 60 s)</h2>
-      <canvas id="chart"></canvas>
-      <div class="legend"><span><i style="background:#9DB4D3"></i>Normal</span><span><i style="background:#D9661F"></i>Attack</span></div>
-    </div>
-    <div class="panel">
-      <h2>Attack types</h2>
-      <div id="types" class="types"><div class="empty">No attacks yet</div></div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2>Alerts</h2>
-    <div class="tablewrap">
-      <table>
-        <thead><tr><th>Time</th><th>Type</th><th>Confidence</th><th>Source</th><th>Destination</th><th>Proto</th><th>Packets</th><th>Detection time</th><th id="trueHead" style="display:none">True label</th></tr></thead>
-        <tbody id="alerts"><tr><td colspan="9" class="empty">No alerts yet</td></tr></tbody>
-      </table>
-    </div>
-  </section>
-</main>
-
-<script>
-const $ = id => document.getElementById(id);
-const fmt = n => (n ?? 0).toLocaleString();
-const ms = v => v == null ? "-" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : Math.round(v) + " ms";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-function showFields() {
-  const m = $("mode").value;
-  $("ifaceBox").style.display = m === "live" ? "" : "none";
-  $("pcapBox").style.display = m === "pcap" ? "" : "none";
-  $("speedBox").style.display = m === "demo" ? "" : "none";
-}
-$("mode").onchange = showFields;
-
-async function loadInterfaces() {
-  try {
-    const r = await fetch("/api/interfaces");
-    const list = await r.json();
-    if (!Array.isArray(list)) return;
-    for (const it of list) {
-      const o = document.createElement("option");
-      o.value = it.name; o.textContent = it.label;
-      $("iface").appendChild(o);
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Network Intrusion Detection</title>
+  <style>
+    :root {
+      --bg: #F4F3EF;
+      --panel: #FFFEFB;
+      --line: #E1DFD8;
+      --ink: #14213D;
+      --muted: #5B6476;
+      --accent: #D9661F;
+      --blue: #2F6FB3;
+      --ok: #2E7D5B;
+      --soft: #E9EEF6;
     }
-  } catch (e) {}
-}
 
-$("thr").oninput = () => { $("thrVal").textContent = $("thr").value + "%"; };
-$("thr").onchange = () => fetch("/api/threshold", {method:"POST", headers:{"Content-Type":"application/json"},
-  body: JSON.stringify({value: $("thr").value / 100})});
+    * {
+      box-sizing: border-box
+    }
 
-$("startBtn").onclick = async () => {
-  const body = {mode: $("mode").value, iface: $("iface").value, pcap: $("pcap").value, speed: $("speed").value};
-  const r = await fetch("/api/start", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
-  const j = await r.json();
-  if (!j.ok) showError(j.error);
-  poll();
-};
-$("stopBtn").onclick = async () => { await fetch("/api/stop", {method:"POST"}); poll(); };
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.45 "Segoe UI", Inter, Arial, sans-serif
+    }
 
-function showError(msg) {
-  $("error").style.display = msg ? "block" : "none";
-  $("error").textContent = msg || "";
-}
+    header {
+      background: var(--ink);
+      color: #F4F3EF;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap
+    }
 
-function drawChart(timeline) {
-  const c = $("chart"), dpr = window.devicePixelRatio || 1;
-  const w = c.clientWidth, h = c.clientHeight;
-  c.width = w * dpr; c.height = h * dpr;
-  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
-  const pts = timeline.slice(-60);
-  const peak = Math.max(4, ...pts.map(p => p.benign + p.attack));
-  const raw = peak / 4, mag = 10 ** Math.floor(Math.log10(raw));
-  const max = [1, 2, 5, 10].map(m => m * mag).find(st => st >= raw) * 4;
-  const left = 36, bottom = 20, top = 8, plotH = h - bottom - top, plotW = w - left - 4;
-  g.font = "11px Segoe UI, Arial"; g.fillStyle = "#5B6476"; g.strokeStyle = "#ECEAE3";
-  for (let i = 0; i <= 4; i++) {
-    const y = top + plotH - plotH * i / 4;
-    g.beginPath(); g.moveTo(left, y); g.lineTo(w - 4, y); g.stroke();
-    g.fillText(Math.round(max * i / 4), 4, y + 4);
-  }
-  const bw = plotW / 60;
-  pts.forEach((p, i) => {
-    const x = left + (60 - pts.length + i) * bw;
-    const hb = plotH * p.benign / max, ha = plotH * p.attack / max;
-    g.fillStyle = "#9DB4D3"; g.fillRect(x + 1, top + plotH - hb, bw - 2, hb);
-    g.fillStyle = "#D9661F"; g.fillRect(x + 1, top + plotH - hb - ha, bw - 2, ha);
-  });
-  g.fillStyle = "#5B6476"; g.fillText("60 s ago", left, h - 4); g.fillText("now", w - 30, h - 4);
-}
+    header h1 {
+      font-size: 20px;
+      margin: 0;
+      font-weight: 600
+    }
 
-function render(s) {
-  $("status").textContent = s.running ? "Running: " + s.mode : "Stopped";
-  $("status").className = "pill" + (s.running ? " on" : "");
-  $("startBtn").disabled = s.running; $("stopBtn").disabled = !s.running;
-  const m = s.model || {};
-  $("model").textContent = m.model ? `Model: ${m.model} · test macro-F1 ${m.test_macro_f1} · accuracy ${(m.test_accuracy*100).toFixed(2)}%` : "";
-  showError(s.error);
-  $("kPackets").textContent = s.mode === "demo" ? "-" : fmt(s.packets);
-  $("kFlows").textContent = fmt(s.flows);
-  $("kAttacks").textContent = fmt(s.attacks);
-  $("kLatency").textContent = ms(s.latency_avg_ms);
-  if (s.demo_accuracy != null) { $("kExtraLabel").textContent = "Demo accuracy"; $("kExtra").textContent = s.demo_accuracy + "%"; }
-  else { $("kExtraLabel").textContent = "Running for"; $("kExtra").textContent = s.uptime + " s"; }
-  drawChart(s.timeline || []);
+    header .model {
+      color: #BFD0E6;
+      font-size: 13px;
+      margin-left: auto
+    }
 
-  const types = Object.entries(s.by_type || {});
-  const tmax = Math.max(1, ...types.map(t => t[1]));
-  $("types").innerHTML = types.length ? types.map(([k, v]) =>
-    `<div class="t"><span>${esc(k)}</span><div class="bar"><span style="width:${v / tmax * 100}%"></span></div><span class="n">${fmt(v)}</span></div>`).join("")
-    : '<div class="empty">No attacks yet</div>';
+    .pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #2C3B5C;
+      color: #BFD0E6
+    }
 
-  const demo = s.mode === "demo" || (s.alerts[0] && s.alerts[0].true);
-  $("trueHead").style.display = demo ? "" : "none";
-  $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a => `<tr>
+    .pill.on {
+      background: var(--ok);
+      color: #fff
+    }
+
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+      display: grid;
+      gap: 16px
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600
+    }
+
+    select,
+    input[type=text],
+    input[type=number] {
+      font: inherit;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+      min-width: 160px
+    }
+
+    #iface {
+      min-width: 320px
+    }
+
+    button {
+      font: inherit;
+      font-weight: 600;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 18px;
+      cursor: pointer
+    }
+
+    #startBtn {
+      background: var(--blue);
+      color: #fff
+    }
+
+    #stopBtn {
+      background: #E7E5DE;
+      color: var(--ink)
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: default
+    }
+
+    .thr {
+      min-width: 200px
+    }
+
+    .error {
+      background: #FBEDE4;
+      border: 1px solid #F0C3A5;
+      color: #8A3B0E;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: none
+    }
+
+    .notice {
+      background: #E9EEF6;
+      border: 1px solid #C9D6EA;
+      color: #1F4F86;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: none
+    }
+
+    .watching {
+      flex-basis: 100%;
+      font-size: 13px;
+      color: var(--muted);
+      display: none
+    }
+
+    .watching b {
+      color: var(--ink);
+      font-weight: 600
+    }
+
+    .meta {
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 400
+    }
+
+    .hint {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    .muted {
+      color: var(--muted)
+    }
+
+    .warn {
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      background: #E9EEF6;
+      color: #1F4F86
+    }
+
+    .warn.medium {
+      background: #FDF3E1;
+      color: #7A4B00
+    }
+
+    .warn.high {
+      background: #FBEDE4;
+      color: #8A3B0E;
+      border: 1px solid #F0C3A5
+    }
+
+    tr.mine td {
+      background: #F3F7FB
+    }
+
+    .sec-open,
+    .sec-weak {
+      color: var(--accent);
+      font-weight: 600
+    }
+
+    .sig {
+      display: inline-block;
+      width: 60px;
+      height: 8px;
+      background: var(--soft);
+      border-radius: 4px;
+      overflow: hidden;
+      vertical-align: middle
+    }
+
+    .sig span {
+      display: block;
+      height: 100%;
+      background: var(--blue)
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 16px
+    }
+
+    .kpi .v {
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 1.1;
+      margin-top: 4px
+    }
+
+    .kpi .k {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .04em
+    }
+
+    .kpi.attack .v {
+      color: var(--accent)
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px
+    }
+
+    h2 {
+      font-size: 14px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    canvas {
+      width: 100%;
+      height: 220px;
+      display: block
+    }
+
+    .legend {
+      display: flex;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px
+    }
+
+    .legend i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 5px;
+      vertical-align: -1px
+    }
+
+    .types .t {
+      display: grid;
+      grid-template-columns: 100px 1fr 50px;
+      align-items: center;
+      gap: 8px;
+      margin: 7px 0;
+      font-size: 14px
+    }
+
+    .types .bar {
+      height: 14px;
+      background: var(--soft);
+      border-radius: 4px;
+      overflow: hidden
+    }
+
+    .types .bar span {
+      display: block;
+      height: 100%;
+      background: var(--accent)
+    }
+
+    .types .n {
+      text-align: right;
+      font-weight: 600
+    }
+
+    .empty {
+      color: var(--muted);
+      font-size: 14px;
+      padding: 8px 0
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px
+    }
+
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--line)
+    }
+
+    td {
+      padding: 7px 8px;
+      border-bottom: 1px solid #F0EEE8;
+      font-variant-numeric: tabular-nums
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 6px;
+      background: #FBEDE4;
+      color: #8A3B0E;
+      font-weight: 600;
+      font-size: 12px
+    }
+
+    .tag.rule {
+      background: #E6ECF5;
+      color: #1F4F86
+    }
+
+    .ok {
+      color: var(--ok);
+      font-weight: 600
+    }
+
+    .bad {
+      color: var(--accent);
+      font-weight: 600
+    }
+
+    .tablewrap {
+      max-height: 420px;
+      overflow: auto
+    }
+
+    @media (max-width:900px) {
+      .kpis {
+        grid-template-columns: repeat(2, 1fr)
+      }
+
+      .row {
+        grid-template-columns: 1fr
+      }
+
+      #iface {
+        min-width: 200px
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Network Intrusion Detection</h1>
+    <span id="status" class="pill">Stopped</span>
+    <span id="model" class="model"></span>
+  </header>
+  <main>
+    <div id="error" class="error"></div>
+    <div id="notice" class="notice"></div>
+
+    <section class="panel controls">
+      <label>Mode
+        <select id="mode">
+          <option value="live">Live capture</option>
+          <option value="pcap">Replay a .pcap file</option>
+          <option value="demo">Demo (CICIDS2017 test flows)</option>
+        </select>
+      </label>
+      <label id="ifaceBox">Network interface
+        <select id="iface">
+          <option value="">Automatic: every connected network</option>
+        </select>
+      </label>
+      <label id="pcapBox" style="display:none">Path to .pcap file
+        <input id="pcap" type="text" placeholder="C:\captures\attack.pcap">
+      </label>
+      <label id="speedBox" style="display:none">Flows per second
+        <input id="speed" type="number" value="200" min="10" max="5000">
+      </label>
+      <label class="thr">Alert threshold: <span id="thrVal">60%</span>
+        <input id="thr" type="range" min="30" max="99" value="60">
+      </label>
+      <button id="startBtn">Start</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <div id="watching" class="watching"></div>
+    </section>
+
+    <section class="kpis">
+      <div class="panel kpi">
+        <div class="k">Packets captured</div>
+        <div class="v" id="kPackets">0</div>
+      </div>
+      <div class="panel kpi">
+        <div class="k">Flows analysed</div>
+        <div class="v" id="kFlows">0</div>
+      </div>
+      <div class="panel kpi attack">
+        <div class="k">Attacks detected</div>
+        <div class="v" id="kAttacks">0</div>
+      </div>
+      <div class="panel kpi">
+        <div class="k">Avg detection time</div>
+        <div class="v" id="kLatency">-</div>
+      </div>
+      <div class="panel kpi">
+        <div class="k" id="kExtraLabel">Running for</div>
+        <div class="v" id="kExtra">0 s</div>
+      </div>
+    </section>
+
+    <section class="row">
+      <div class="panel">
+        <h2>Flows per second (last 60 s)</h2>
+        <canvas id="chart"></canvas>
+        <div class="legend"><span><i style="background:#9DB4D3"></i>Normal</span><span><i
+              style="background:#D9661F"></i>Attack</span></div>
+      </div>
+      <div class="panel">
+        <h2>Attack types</h2>
+        <div id="types" class="types">
+          <div class="empty">No attacks yet</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Alerts</h2>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Type</th>
+              <th>Confidence</th>
+              <th>Source</th>
+              <th>Destination</th>
+              <th>Proto</th>
+              <th>Packets</th>
+              <th>Detection time</th>
+              <th id="trueHead" style="display:none">True label</th>
+            </tr>
+          </thead>
+          <tbody id="alerts">
+            <tr>
+              <td colspan="9" class="empty">No alerts yet</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Wi-Fi networks around you <span id="wifiMeta" class="meta"></span></h2>
+      <p class="hint">What the Wi-Fi card hears, refreshed every 10 seconds. The app cannot read these networks' traffic:
+        they are encrypted, and the card has no monitor mode. It checks their security and looks for fake copies.</p>
+      <div id="wifiWarnings"></div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Network</th>
+              <th>Security</th>
+              <th>Signal</th>
+              <th>Channel</th>
+              <th>Access points</th>
+            </tr>
+          </thead>
+          <tbody id="wifi">
+            <tr>
+              <td colspan="5" class="empty">Looking for networks...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const fmt = n => (n ?? 0).toLocaleString();
+    const ms = v => v == null ? "-" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : Math.round(v) + " ms";
+    const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+    function showFields() {
+      const m = $("mode").value;
+      $("ifaceBox").style.display = m === "live" ? "" : "none";
+      $("pcapBox").style.display = m === "pcap" ? "" : "none";
+      $("speedBox").style.display = m === "demo" ? "" : "none";
+    }
+    $("mode").onchange = showFields;
+
+    async function loadInterfaces() {
+      try {
+        const r = await fetch("/api/interfaces");
+        const list = await r.json();
+        if (!Array.isArray(list)) return;
+        const groups = { true: "Connected now", false: "Not connected" };
+        for (const [flag, title] of Object.entries(groups)) {
+          const items = list.filter(it => String(it.connected) === flag);
+          if (!items.length) continue;
+          const g = document.createElement("optgroup");
+          g.label = title;
+          for (const it of items) {
+            const o = document.createElement("option");
+            o.value = it.name; o.textContent = it.label;
+            g.appendChild(o);
+          }
+          $("iface").appendChild(g);
+        }
+      } catch (e) { }
+    }
+
+    $("thr").oninput = () => { $("thrVal").textContent = $("thr").value + "%"; };
+    $("thr").onchange = () => fetch("/api/threshold", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: $("thr").value / 100 })
+    });
+
+    $("startBtn").onclick = async () => {
+      const body = { mode: $("mode").value, iface: $("iface").value, pcap: $("pcap").value, speed: $("speed").value };
+      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!j.ok) showError(j.error);
+      poll();
+    };
+    $("stopBtn").onclick = async () => { await fetch("/api/stop", { method: "POST" }); poll(); };
+
+    function showError(msg) {
+      $("error").style.display = msg ? "block" : "none";
+      $("error").textContent = msg || "";
+    }
+
+    function drawChart(timeline) {
+      const c = $("chart"), dpr = window.devicePixelRatio || 1;
+      const w = c.clientWidth, h = c.clientHeight;
+      c.width = w * dpr; c.height = h * dpr;
+      const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+      const pts = timeline.slice(-60);
+      const peak = Math.max(4, ...pts.map(p => p.benign + p.attack));
+      const raw = peak / 4, mag = 10 ** Math.floor(Math.log10(raw));
+      const max = [1, 2, 5, 10].map(m => m * mag).find(st => st >= raw) * 4;
+      const left = 36, bottom = 20, top = 8, plotH = h - bottom - top, plotW = w - left - 4;
+      g.font = "11px Segoe UI, Arial"; g.fillStyle = "#5B6476"; g.strokeStyle = "#ECEAE3";
+      for (let i = 0; i <= 4; i++) {
+        const y = top + plotH - plotH * i / 4;
+        g.beginPath(); g.moveTo(left, y); g.lineTo(w - 4, y); g.stroke();
+        g.fillText(Math.round(max * i / 4), 4, y + 4);
+      }
+      const bw = plotW / 60;
+      pts.forEach((p, i) => {
+        const x = left + (60 - pts.length + i) * bw;
+        const hb = plotH * p.benign / max, ha = plotH * p.attack / max;
+        g.fillStyle = "#9DB4D3"; g.fillRect(x + 1, top + plotH - hb, bw - 2, hb);
+        g.fillStyle = "#D9661F"; g.fillRect(x + 1, top + plotH - hb - ha, bw - 2, ha);
+      });
+      g.fillStyle = "#5B6476"; g.fillText("60 s ago", left, h - 4); g.fillText("now", w - 30, h - 4);
+    }
+
+    function render(s) {
+      $("status").textContent = s.running ? "Running: " + s.mode : "Stopped";
+      $("status").className = "pill" + (s.running ? " on" : "");
+      $("startBtn").disabled = s.running; $("stopBtn").disabled = !s.running;
+      const m = s.model || {};
+      $("model").textContent = m.model ? `Model: ${m.model} · test macro-F1 ${m.test_macro_f1} · accuracy ${(m.test_accuracy * 100).toFixed(2)}%` : "";
+      showError(s.error);
+      $("notice").style.display = s.notice ? "block" : "none";
+      $("notice").textContent = s.notice || "";
+      const nets = s.watching || [];
+      $("watching").style.display = s.mode === "live" ? "block" : "none";
+      $("watching").innerHTML = (s.auto ? "Automatic. " : "") + (nets.length
+        ? "Watching " + nets.map(n => (n.network_name
+          ? `${esc(n.kind)} <b>${esc(n.network_name)}</b> (${esc(n.name)}, ${esc(n.ip)}`
+          : `<b>${esc(n.name)}</b> (${esc(n.ip)}`) + (n.network ? ", network " + esc(n.network) : "") + ")").join("; ")
+        : "Not watching any network yet.");
+      $("kPackets").textContent = s.mode === "demo" ? "-" : fmt(s.packets);
+      $("kFlows").textContent = fmt(s.flows);
+      $("kAttacks").textContent = fmt(s.attacks);
+      $("kLatency").textContent = ms(s.latency_avg_ms);
+      if (s.demo_accuracy != null) { $("kExtraLabel").textContent = "Demo accuracy"; $("kExtra").textContent = s.demo_accuracy + "%"; }
+      else { $("kExtraLabel").textContent = "Running for"; $("kExtra").textContent = s.uptime + " s"; }
+      drawChart(s.timeline || []);
+
+      const types = Object.entries(s.by_type || {});
+      const tmax = Math.max(1, ...types.map(t => t[1]));
+      $("types").innerHTML = types.length ? types.map(([k, v]) =>
+        `<div class="t"><span>${esc(k)}</span><div class="bar"><span style="width:${v / tmax * 100}%"></span></div><span class="n">${fmt(v)}</span></div>`).join("")
+        : '<div class="empty">No attacks yet</div>';
+
+      const demo = s.mode === "demo" || (s.alerts[0] && s.alerts[0].true);
+      $("trueHead").style.display = demo ? "" : "none";
+      $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a => `<tr>
     <td>${esc(a.time)}</td><td><span class="tag${a.confidence == null ? " rule" : ""}">${esc(a.type)}</span></td><td>${a.confidence == null ? "rule" : a.confidence + "%"}</td>
     <td>${esc(a.src)}</td><td>${esc(a.dst)}${a.dport !== "-" ? ":" + esc(a.dport) : ""}</td><td>${esc(a.proto)}</td>
     <td>${esc(a.packets)}</td><td>${ms(a.latency_ms)}</td>
     ${demo ? `<td class="${a.true === a.type ? "ok" : "bad"}">${esc(a.true)}</td>` : ""}</tr>`).join("")
-    : '<tr><td colspan="9" class="empty">No alerts yet</td></tr>';
-}
+        : '<tr><td colspan="9" class="empty">No alerts yet</td></tr>';
+    }
 
-async function poll() {
-  try { render(await (await fetch("/api/state")).json()); } catch (e) { showError("Cannot reach the app. Is app.py still running?"); }
-}
-showFields(); loadInterfaces(); poll(); setInterval(poll, 1000);
-</script>
+    async function poll() {
+      try { render(await (await fetch("/api/state")).json()); } catch (e) { showError("Cannot reach the app. Is app.py still running?"); }
+    }
+    function renderWifi(w) {
+      $("wifiMeta").textContent = w.available ? `· ${w.networks.length} networks, ${w.access_points} access points, updated ${w.updated}` : "";
+      $("wifiWarnings").innerHTML = (w.error ? [{ level: "medium", ssid: "", text: w.error }] : w.warnings).map(x =>
+        `<div class="warn ${esc(x.level)}">${x.ssid ? "<b>" + esc(x.ssid) + "</b>: " : ""}${esc(x.text)}</div>`).join("");
+      $("wifi").innerHTML = w.networks.length ? w.networks.map(n => `<tr${n.connected ? ' class="mine"' : ""}>
+    <td>${n.hidden ? '<span class="muted">Hidden network</span>' : esc(n.ssid)}${n.connected ? ' <span class="tag rule">connected</span>' : ""}</td>
+    <td class="sec-${esc(n.level)}">${esc(n.security)}</td>
+    <td><div class="sig"><span style="width:${n.signal}%"></span></div> ${n.signal}%</td>
+    <td>${n.channels.map(esc).join(", ")} <span class="muted">${n.bands.map(esc).join(", ")}</span></td>
+    <td>${n.aps}</td></tr>`).join("")
+        : `<tr><td colspan="5" class="empty">${w.error ? "Not available" : "No networks heard yet"}</td></tr>`;
+    }
+    async function pollWifi() {
+      try { renderWifi(await (await fetch("/api/wifi")).json()); } catch (e) { }
+    }
+
+    showFields(); loadInterfaces(); poll(); setInterval(poll, 1000);
+    pollWifi(); setInterval(pollWifi, 10000);
+  </script>
 </body>
+
 </html>

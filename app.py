@@ -8,6 +8,7 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
+from nids import network, wifi
 from nids.engine import Engine
 
 app = Flask(__name__)
@@ -27,17 +28,22 @@ def state():
 @app.get("/api/interfaces")
 def interfaces():
     try:
-        from scapy.all import conf
-
         items = []
-        for iface in conf.ifaces.values():
-            ip = getattr(iface, "ip", "") or ""
-            desc = getattr(iface, "description", "") or iface.name
-            items.append({"name": iface.name, "label": f"{desc} {ip}".strip()})
-        items.sort(key=lambda x: ("127.0.0.1" in x["label"], x["label"]))
+        for i in network.all_interfaces():
+            label = f"{i['name']}: {i['description']}"
+            if i["network_name"]:
+                label = f"{i['kind']} \"{i['network_name']}\" ({i['name']}, {i['ip']})"
+            elif i["ip"]:
+                label += f" ({i['ip']})"
+            items.append({"name": i["name"], "label": label, "connected": i["connected"]})
         return jsonify(items)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.get("/api/wifi")
+def wifi_networks():
+    return jsonify(wifi.scan())
 
 
 @app.post("/api/start")

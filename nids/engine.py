@@ -9,7 +9,18 @@ import time
 import joblib
 import pandas as pd
 
+from . import network
 from .features import ACK, FEATURES, SYN, FlowTable, parse_packet
+
+
+def capture_problem():
+    """Why live capture cannot work on this computer, or None if it can."""
+    from scapy.all import conf
+
+    if os.name == "nt" and not conf.use_pcap:
+        return ("Live capture needs Npcap. Install it from https://npcap.com "
+                "(tick \"WinPcap API-compatible Mode\"), then restart the app.")
+    return None
 
 
 class FloodRule:
@@ -63,6 +74,10 @@ class Engine:
         self.threads = []
         self.mode = None
         self.error = None
+        self.notice = None
+        self.iface = None
+        self.watching = []  # networks live capture is watching now
+        self.rescan_seconds = 5.0  # how often automatic mode looks for network changes
         self.reset_stats()
         self.load_model()
 
@@ -184,6 +199,9 @@ class Engine:
                 "running": self.mode is not None,
                 "mode": self.mode,
                 "error": self.error,
+                "notice": self.notice,
+                "watching": self.watching if self.mode == "live" else [],
+                "auto": self.mode == "live" and not self.iface,
                 "model": {k: self.meta.get(k) for k in ("model", "test_macro_f1", "test_accuracy", "trained_at")},
                 "uptime": round(time.time() - self.started_at) if self.started_at else 0,
                 "packets": self.packets,
@@ -205,6 +223,9 @@ class Engine:
         self.stop()
         self.reset_stats()
         self.error = None
+        self.notice = None
+        self.watching = []
+        self.iface = iface
         self.stop_event.clear()
         self.pending = queue.Queue()
         self.started_at = time.time()
@@ -273,11 +294,24 @@ class Engine:
 
     # ---------- packet sources ----------
     def _run_live(self, iface):
+        """Capture live traffic.
+
+        With no interface chosen (automatic mode) it watches every network the
+        computer is connected to, one capture per adapter, and checks every few
+        seconds for networks that appeared or went away. With an interface
+        chosen it watches only that one.
+        """
         from scapy.all import AsyncSniffer
+
+        problem = capture_problem()
+        if problem:
+            raise RuntimeError(problem)
 
         table = FlowTable()
         rule = FloodRule()
         table_lock = threading.Lock()
+        sniffers = {}  # interface name -> AsyncSniffer
+        auto = not iface
 
         def on_packet(pkt):
             p = parse_packet(pkt)
@@ -292,20 +326,60 @@ class Engine:
             self._record_rule(floods)
             self._submit(done)
 
-        sniffer = AsyncSniffer(iface=iface or None, prn=on_packet, store=False, filter="ip")
-        sniffer.start()
+        def open_sniffer(name):
+            s = AsyncSniffer(iface=name, prn=on_packet, store=False, filter="ip")
+            s.start()
+            sniffers[name] = s
+
+        def close_sniffer(name):
+            s = sniffers.pop(name)
+            try:
+                if s.running:
+                    s.stop()
+            except Exception:
+                pass
+
+        def dead(s):
+            return s.thread is not None and not s.thread.is_alive()
+
+        last_scan = 0.0
         try:
-            while not self.stop_event.wait(1.0):
-                if not sniffer.running:
-                    raise RuntimeError("Capture stopped. On Windows, install Npcap and run as Administrator.")
+            while True:
+                if auto and time.time() - last_scan >= self.rescan_seconds:
+                    last_scan = time.time()
+                    nets = network.connected_interfaces()
+                    wanted = {n["name"] for n in nets}
+                    for name in set(sniffers) - wanted:
+                        close_sniffer(name)
+                    for name in wanted - set(sniffers):
+                        open_sniffer(name)
+                    self.watching = nets
+                    self.notice = None if nets else "No network connection. Waiting for one..."
+                elif not auto and not sniffers:
+                    open_sniffer(iface)
+                    self.watching = [network.describe(iface)]
+
+                # A capture ends on its own when its adapter goes away, or when
+                # capturing is not allowed at all (no Npcap, no admin rights).
+                failed = [(n, s) for n, s in sniffers.items() if dead(s)]
+                for name, s in failed:
+                    reason = getattr(s, "exception", None)
+                    close_sniffer(name)
+                    if not auto or (not sniffers and self.packets == 0):
+                        raise RuntimeError(f"Capture on {name} stopped ({reason or 'no reason given'}). "
+                                           "Run the app as Administrator and check that Npcap is installed.")
+                    self.notice = f"Lost the capture on {name}. Trying again in a few seconds."
+
+                if self.stop_event.wait(1.0):
+                    break
                 with table_lock:
                     done = table.expire()
                     floods = rule.check(time.time())
                 self._record_rule(floods)
                 self._submit(done)
         finally:
-            if sniffer.running:
-                sniffer.stop()
+            for name in list(sniffers):
+                close_sniffer(name)
             with table_lock:
                 self._submit(table.expire(all_flows=True))
 
